@@ -49,17 +49,45 @@ static void usage(const char *prog)
 }
 
 /*
- * TODO: Simulate one data access at addr.
- * Extract the set index and tag, then update the cache state and counters
- * for a hit, a miss, or a miss with an LRU eviction. An eviction also counts
- * as a miss. Handle s == 0 and s + b == 64 without shifting by 64 bits.
- * If verbose is set, append " hit", " miss", or " miss eviction" without
- * a newline. replay() prints the trace entry and the trailing newline.
+ * Simulate one data access, replacing the least recently used line on a
+ * miss if the set is full. replay() supplies the rest of the verbose line.
  */
 static void access_cache(uint64_t addr)
 {
-    (void)addr;
-    (void)tick;
+    uint64_t block = b == 64 ? 0 : addr >> b;
+    size_t set = block & (((uint64_t)1 << s) - 1);
+    uint64_t tag = block >> s;
+    line_t *lines = cache + set * (size_t)E;
+    line_t *empty = NULL;
+    line_t *oldest = NULL;
+
+    ++tick;
+    for (int i = 0; i < E; ++i) {
+        line_t *line = &lines[i];
+        if (!line->valid) {
+            if (empty == NULL)
+                empty = line;
+        } else if (line->tag == tag) {
+            ++hits;
+            line->last_used = tick;
+            if (verbose)
+                printf(" hit");
+            return;
+        } else if (oldest == NULL || line->last_used < oldest->last_used) {
+            oldest = line;
+        }
+    }
+
+    ++misses;
+    if (verbose)
+        printf(" miss");
+    if (empty == NULL) {
+        ++evictions;
+        if (verbose)
+            printf(" eviction");
+        empty = oldest;
+    }
+    *empty = (line_t){ .valid = 1, .tag = tag, .last_used = tick };
 }
 
 /* replay - run every data access in the trace through the cache */
